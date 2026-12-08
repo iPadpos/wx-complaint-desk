@@ -63,7 +63,7 @@ with sync_playwright() as p:
         expect(page.locator('tr').filter(has_text='回归商户已修改')).to_have_count(0)
         passed('商户新增、修改、查询、删除')
 
-        page.locator('.merchant-item').filter(has_text='云栖零售').click()
+        page.locator('.merchant-item:visible').filter(has_text='云栖零售').click()
         expect(page.locator('.page-heading h1')).to_contain_text('云栖零售')
         expect(page.locator('.complaint-row')).to_have_count(3)
         page.get_by_role('searchbox', name='搜索投诉或订单').fill('SG2026100510001')
@@ -86,7 +86,7 @@ with sync_playwright() as p:
         expect(page.locator('.jobs')).to_contain_text('已完成')
         passed('持久同步任务由工作进程执行并显示结果')
 
-        page.locator('.merchant-item').filter(has_text='拾光生活').click()
+        page.locator('.merchant-item:visible').filter(has_text='拾光生活').click()
         list_url = page.url
         page.evaluate('window.listDocumentMarker = "keep-this-list"')
         page.locator('.complaint-row').filter(has_text='会员权益未到账').click()

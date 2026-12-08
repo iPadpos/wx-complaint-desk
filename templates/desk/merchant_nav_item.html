@@ -1,0 +1,5 @@
+<a href="{% url 'workspace' item.id %}" data-id="{{ item.id }}" class="merchant-item{% if merchant.id == item.id %} selected{% endif %}"{% if merchant.id == item.id %} aria-current="page"{% endif %}>
+  <span class="shop-icon"><svg><use href="#i-shop"/></svg></span>
+  <span class="merchant-name">{{ item.name }}<small>{{ item.mch_id }}</small></span>
+  {% if item.pending %}<b class="count">{{ item.pending }}</b>{% endif %}
+</a>

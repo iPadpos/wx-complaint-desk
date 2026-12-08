@@ -1,0 +1,5 @@
+<dialog id="complaint-dialog" class="complaint-dialog" aria-labelledby="complaint-dialog-title" {% if initial_complaint %}data-initial-url="{% url 'complaint_detail' initial_complaint.merchant_id initial_complaint.pk %}?dialog=1"{% endif %}>
+  <div class="complaint-dialog-bar"><h2 id="complaint-dialog-title">投诉处理</h2><button type="button" class="text-button dialog-close" aria-label="关闭投诉详情" autofocus>×</button></div>
+  <p class="dialog-loading" role="status">正在加载投诉…</p>
+  <iframe title="投诉详情与协商记录" class="complaint-frame" hidden></iframe>
+</dialog>

@@ -38,12 +38,27 @@ class WechatChannel(models.Model):
         return f'{self.name} · {self.mch_id}'
 
 
+class MerchantEntity(models.Model):
+    name = models.CharField('主体名称', max_length=160, unique=True)
+    created_at = models.DateTimeField('创建时间', auto_now_add=True)
+
+    class Meta:
+        ordering = ['name', 'id']
+        verbose_name = '商户主体'
+        verbose_name_plural = '商户主体'
+
+    def __str__(self):
+        return self.name
+
+
 class Merchant(models.Model):
     class AccessMode(models.TextChoices):
         DIRECT = 'direct', '商户自行调用'
         CHANNEL = 'channel', '渠道代调用'
 
     name = models.CharField('商户名称', max_length=80)
+    entity = models.ForeignKey(MerchantEntity, verbose_name='所属主体', on_delete=models.PROTECT,
+                              related_name='merchants', null=True, blank=True)
     mch_id = models.CharField('微信商户号', max_length=32, unique=True)
     access_mode = models.CharField('接入方式', max_length=16, choices=AccessMode.choices, default=AccessMode.DIRECT)
     channel = models.ForeignKey(WechatChannel, verbose_name='渠道账号', on_delete=models.PROTECT,

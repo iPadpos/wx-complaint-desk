@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="page-heading"><h1>主体管理</h1>{% if perms.desk.add_merchantentity %}<a class="primary" href="{% url 'entity_new' %}">＋ 新增主体</a>{% endif %}</div>
+{% include 'desk/management_tabs.html' %}
+<form class="searchbar" method="get"><input name="q" value="{{ query }}" placeholder="输入主体名称" aria-label="查找主体"><button class="button">查询</button></form>
+<div class="panel table-wrap"><table class="entity-table">
+  <thead><tr><th>主体名称</th><th>关联商户</th><th>创建时间</th><th>操作</th></tr></thead>
+  <tbody>{% for row in rows %}<tr data-entity-id="{{ row.pk }}">
+    <td class="entity-title-cell"><b>{{ row.name }}</b></td>
+    <td>{% if perms.desk.view_merchant %}<a href="{% url 'merchant_list' %}?entity={{ row.pk }}">{{ row.merchant_count }} 个商户</a>{% else %}{{ row.merchant_count }} 个商户{% endif %}</td>
+    <td class="entity-created">{{ row.created_at|date:'Y-m-d H:i' }}</td>
+    <td class="table-actions">{% if perms.desk.change_merchantentity %}<a href="{% url 'entity_edit' row.pk %}">编辑</a>{% endif %}{% if perms.desk.delete_merchantentity %}<a class="danger-text" href="{% url 'entity_delete' row.pk %}">删除</a>{% endif %}</td>
+  </tr>{% empty %}<tr><td colspan="4" class="empty">暂无主体</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

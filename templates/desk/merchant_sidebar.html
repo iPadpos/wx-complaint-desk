@@ -1,0 +1,37 @@
+<aside id="merchant-sidebar" class="sidebar" data-sidebar-navigation data-mode="entity" data-storage-key="merchant-navigation:{{ user.pk }}" aria-hidden="{% if overview %}true{% else %}false{% endif %}"{% if overview %} inert{% endif %}>
+  <div class="sidebar-label sidebar-view-heading">
+    <div class="sidebar-view-switch" role="group" aria-label="商户显示方式">
+      <button type="button" data-sidebar-view="entity" aria-pressed="true" aria-controls="merchant-groups">按主体</button>
+      <button type="button" data-sidebar-view="merchant" aria-pressed="false" aria-controls="merchant-flat">按商户</button>
+    </div>
+    <span data-sidebar-count title="主体数量">{{ merchant_groups|length }}</span>
+  </div>
+  {% if merchant_groups %}
+  <div class="sidebar-controls">
+    <span>{{ merchants|length }} 个商户</span>
+    <button type="button" class="text-button" data-merchant-groups-toggle aria-controls="merchant-groups" aria-expanded="true">全部折叠</button>
+  </div>
+  {% endif %}
+  <nav id="merchant-groups" class="merchant-groups" data-merchant-groups aria-label="按主体选择商户">
+    {% for group in merchant_groups %}
+    <details class="merchant-group{% if group.selected %} has-selection{% endif %}" data-entity="{{ group.key }}" open>
+      <summary>
+        <svg class="entity-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+        <span class="entity-name">{{ group.name }}</span>
+        <span class="entity-merchant-count" title="{{ group.merchants|length }} 个商户">{{ group.merchants|length }}</span>
+        {% if group.pending %}<b class="count entity-pending" title="近一月待处理 {{ group.pending }} 条">{{ group.pending }}</b>{% endif %}
+      </summary>
+      <div class="merchant-nav"{% if perms.desk.change_merchant %} data-sortable="{% url 'merchant_reorder' %}" data-sort-scope="entity" data-csrf="{{ csrf_token }}" title="拖动可调整主体内的商户顺序"{% endif %}>
+        {% for item in group.merchants %}
+        {% include 'desk/merchant_nav_item.html' %}
+        {% endfor %}
+      </div>
+    </details>
+    {% empty %}<p class="muted sidebar-empty">暂无商户</p>{% endfor %}
+  </nav>
+  <nav id="merchant-flat" class="merchant-nav" data-merchant-flat aria-label="按商户选择商户" hidden{% if perms.desk.change_merchant %} data-sortable="{% url 'merchant_reorder' %}" data-csrf="{{ csrf_token }}" title="拖动可调整商户顺序"{% endif %}>
+    {% for item in merchants %}{% include 'desk/merchant_nav_item.html' %}{% empty %}<p class="muted sidebar-empty">暂无商户</p>{% endfor %}
+  </nav>
+  {% if perms.desk.change_merchant %}{{ merchant_sort_order|json_script:'merchant-sort-order' }}{% endif %}
+  {% if perms.desk.add_merchant %}<a class="add-merchant" href="{% url 'merchant_new' %}">＋ 添加商户号</a>{% endif %}
+</aside>

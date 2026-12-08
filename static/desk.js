@@ -207,6 +207,8 @@ document.querySelectorAll('form').forEach(form => {
 // 原生弹窗承载现有详情/表单，内部跳转不改变外层列表。
 const complaintDialog = document.getElementById('complaint-dialog');
 if (complaintDialog) {
+  const overviewStatsNode = document.getElementById('overview-merchant-stats');
+  const overviewMerchantStats = overviewStatsNode ? JSON.parse(overviewStatsNode.textContent) : null;
   const frame = complaintDialog.querySelector('iframe');
   const loading = complaintDialog.querySelector('.dialog-loading');
   const listPane = document.querySelector('.shell > .main');
@@ -269,10 +271,19 @@ if (complaintDialog) {
       badge.textContent = data.label;
       row.querySelector('[data-incoming]').hidden = !data.incoming;
     }
-    Object.entries(data.stats).forEach(([key, value]) => {
-      const count = document.querySelector(`[data-stat="${key}"]`);
-      if (count) count.textContent = value;
-    });
+    if (overviewMerchantStats) {
+      const previous = overviewMerchantStats[data.merchantId] || {total: 0, pending: 0, processing: 0, incoming: 0};
+      Object.entries(data.stats).forEach(([key, value]) => {
+        const count = document.querySelector(`[data-stat="${key}"]`);
+        if (count) count.textContent = Number(count.textContent) + value - previous[key];
+      });
+      overviewMerchantStats[data.merchantId] = {...data.stats};
+    } else {
+      Object.entries(data.stats).forEach(([key, value]) => {
+        const count = document.querySelector(`[data-stat="${key}"]`);
+        if (count) count.textContent = value;
+      });
+    }
   });
   if (complaintDialog.dataset.initialUrl) openComplaint(complaintDialog.dataset.initialUrl);
 }
@@ -295,11 +306,109 @@ if (chatDetail) {
   conversation.scrollTop = conversation.scrollHeight;
   if (window.parent !== window) {
     window.parent.postMessage({type: 'complaint-updated', id: chatDetail.dataset.complaintId,
+      merchantId: chatDetail.dataset.merchantId,
       state: chatDetail.dataset.state, label: chatDetail.dataset.stateLabel,
       incoming: chatDetail.dataset.incoming === 'true',
       stats: JSON.parse(document.getElementById('complaint-stats').textContent)}, location.origin);
   }
 }
+
+// 抽屉开关只控制本页布局，默认状态由服务端按页面类型给出。
+document.querySelectorAll('.shell[data-sidebar-open]').forEach(shell => {
+  const sidebar = shell.querySelector('[data-sidebar-navigation]');
+  const toggle = shell.querySelector('[data-sidebar-toggle]');
+  const close = shell.querySelector('[data-sidebar-close]');
+  const main = shell.querySelector(':scope > .main');
+  const mobile = window.matchMedia('(max-width: 720px)');
+  let open = shell.dataset.sidebarOpen === 'true';
+  const render = () => {
+    shell.dataset.sidebarOpen = String(open);
+    sidebar.inert = !open;
+    sidebar.setAttribute('aria-hidden', String(!open));
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-label', open ? '收起商户导航' : '展开商户导航');
+    toggle.title = open ? '收起商户导航' : '展开商户导航';
+    main.inert = open && mobile.matches;
+  };
+  const setOpen = value => {
+    if (!value) toggle.focus({preventScroll: true});
+    open = value;
+    render();
+  };
+  toggle.addEventListener('click', () => setOpen(!open));
+  close.addEventListener('click', () => setOpen(false));
+  window.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !open ||
+        document.querySelector('dialog[open], .sort-ghost')) return;
+    event.preventDefault();
+    setOpen(false);
+  });
+  mobile.addEventListener('change', render);
+  render();
+});
+
+// 侧栏支持按主体或按商户显示；首次默认主体全部展开，切换只操作本地界面。
+document.querySelectorAll('[data-sidebar-navigation]').forEach(sidebar => {
+  const container = sidebar.querySelector('[data-merchant-groups]');
+  const flat = sidebar.querySelector('[data-merchant-flat]');
+  const groups = [...container.querySelectorAll('.merchant-group')];
+  const toggle = sidebar.querySelector('[data-merchant-groups-toggle]');
+  const viewButtons = [...sidebar.querySelectorAll('[data-sidebar-view]')];
+  const count = sidebar.querySelector('[data-sidebar-count]');
+  let mode = 'entity';
+  let closed = [];
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(sidebar.dataset.storageKey) || 'null');
+    if (saved && ['entity', 'merchant'].includes(saved.mode)) mode = saved.mode;
+    if (Array.isArray(saved?.closed)) closed = saved.closed;
+  } catch (_) { /* 禁用浏览器存储时仍可正常展开和折叠。 */ }
+  const persist = () => {
+    try {
+      sessionStorage.setItem(sidebar.dataset.storageKey,
+        JSON.stringify({mode, closed: groups.filter(group => !group.open).map(group => group.dataset.entity)}));
+    } catch (_) { /* 存储不可用不影响页面操作。 */ }
+  };
+  const update = () => {
+    sidebar.dataset.mode = mode;
+    container.hidden = mode !== 'entity';
+    flat.hidden = mode !== 'merchant';
+    viewButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sidebarView === mode)));
+    count.textContent = mode === 'entity' ? groups.length : flat.querySelectorAll('.merchant-item').length;
+    count.title = mode === 'entity' ? '主体数量' : '商户数量';
+    if (toggle) {
+      const allOpen = groups.length > 0 && groups.every(group => group.open);
+      toggle.hidden = mode !== 'entity';
+      toggle.textContent = allOpen ? '全部折叠' : '全部展开';
+      toggle.setAttribute('aria-expanded', String(allOpen));
+    }
+  };
+  groups.forEach(group => {
+    group.open = !closed.includes(group.dataset.entity);
+    group.addEventListener('toggle', () => {
+      update();
+      persist();
+    });
+  });
+  viewButtons.forEach(button => button.addEventListener('click', () => {
+    const next = button.dataset.sidebarView;
+    if (next === mode) return;
+    mode = next;
+    if (mode === 'entity') groups.forEach(group => { group.open = true; });
+    update();
+    persist();
+  }));
+  if (toggle) toggle.addEventListener('click', () => {
+    const expand = !groups.every(group => group.open);
+    groups.forEach(group => { group.open = expand; });
+    update();
+    persist();
+  });
+  update();
+});
+
+// 分组侧栏只调整本组商户在完整排序中的位置，其他主体保持原顺序。
+const merchantOrderNode = document.getElementById('merchant-sort-order');
+let merchantSortOrder = merchantOrderNode ? JSON.parse(merchantOrderNode.textContent) : null;
 
 // 拖动调整商户号顺序：按住后卡片浮起跟随指针，其余项平滑让位，松手落回空位并保存；失败则恢复原顺序。
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -415,24 +524,43 @@ document.querySelectorAll('[data-sortable]').forEach(list => {
     if (drag.touch && navigator.vibrate) navigator.vibrate(8);
   };
   const save = async (moved, before) => {
-    const ids = items(list).map(item => item.dataset.id);
-    if (ids.join() === before.map(item => item.dataset.id).join()) return;
-    const body = new URLSearchParams();
-    ids.forEach(id => body.append('ids', id));
+    const localIds = items(list).map(item => item.dataset.id);
+    if (localIds.join() === before.map(item => item.dataset.id).join()) return;
     list.classList.add('sort-saving');
     moved.classList.add('sort-pending');
     try {
+      let ids = localIds;
+      if (list.dataset.sortScope === 'entity') {
+        if (!merchantSortOrder || localIds.some(id => !merchantSortOrder.includes(id))) {
+          throw new Error('商户列表已变化，请刷新页面后重新排序');
+        }
+        const groupIds = new Set(localIds);
+        let position = 0;
+        ids = merchantSortOrder.map(id => groupIds.has(id) ? localIds[position++] : id);
+      }
+      const body = new URLSearchParams();
+      ids.forEach(id => body.append('ids', id));
       const response = await fetch(list.dataset.sortable, {method: 'POST', body, credentials: 'same-origin',
         headers: {'X-CSRFToken': list.dataset.csrf}});
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
         throw new Error(data.error || '排序保存失败，请刷新后重试');
       }
+      merchantSortOrder = ids;
       // 同页的另一个列表（侧栏 / 管理表格）跟着平滑调整。
       document.querySelectorAll('[data-sortable]').forEach(other => {
         if (other === list) return;
         const byId = new Map(items(other).map(item => [item.dataset.id, item]));
         animateReorder(other, () => ids.forEach(id => { if (byId.has(id)) other.appendChild(byId.get(id)); }));
+      });
+      document.querySelectorAll('[data-merchant-groups]').forEach(container => {
+        const positions = new Map(ids.map((id, index) => [id, index]));
+        const firstPosition = group => group.dataset.entity
+          ? Math.min(...[...group.querySelectorAll('.merchant-item')].map(item => positions.get(item.dataset.id)))
+          : Infinity;
+        [...container.querySelectorAll('.merchant-group')]
+          .sort((a, b) => firstPosition(a) - firstPosition(b))
+          .forEach(group => container.appendChild(group));
       });
       moved.classList.remove('sort-pending');
       moved.classList.add('sort-saved');

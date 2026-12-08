@@ -13,12 +13,13 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.cache import never_cache
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET, require_POST
 
-from .forms import ChannelForm, ImmediateForm, MerchantForm, NotificationForm, RefundForm, ReplyForm, SyncForm, ViolationNotificationForm
+from .forms import ChannelForm, ImmediateForm, MerchantEntityForm, MerchantForm, NotificationForm, RefundForm, ReplyForm, SyncForm, ViolationNotificationForm
 from .credentials import CredentialStorageError, save_channel_configuration, save_merchant_configuration
-from .models import Complaint, Job, Media, Merchant, Operation, ViolationRecord, WechatChannel
+from .models import Complaint, Job, Media, Merchant, MerchantEntity, Operation, ViolationRecord, WechatChannel
 from .services import (allowed_media, enqueue, media_ids, perform_operation, receive_channel_notification,
                        receive_notification, receive_violation_notification)
 from .wechat import (WechatError, configuration_errors, decrypt_notification, decrypt_violation_notification,
@@ -32,21 +33,28 @@ def recent_pending(prefix=''):
 
 def context(merchant=None):
     # 带聚合的查询不会套用模型默认排序，需显式指定，侧栏才按排序号显示。
-    merchants = Merchant.objects.annotate(pending=Count('complaints', filter=recent_pending('complaints__'))) \
+    merchants = Merchant.objects.select_related('entity').annotate(pending=Count('complaints', filter=recent_pending('complaints__'))) \
         .order_by(*Merchant._meta.ordering)
-    return {'merchants': merchants, 'merchant': merchant}
+    groups = {}
+    for item in merchants:
+        key = str(item.entity_id) if item.entity_id else ''
+        group = groups.setdefault(key, {
+            'key': key, 'name': item.entity.name if item.entity_id else '未分类',
+            'merchants': [], 'pending': 0, 'selected': False})
+        group['merchants'].append(item)
+        group['pending'] += item.pending
+        group['selected'] |= bool(merchant and merchant.pk == item.pk)
+    # 主体及其商户沿用原排序；未分类固定放在最后。
+    unclassified = groups.pop('', None)
+    merchant_groups = list(groups.values())
+    if unclassified:
+        merchant_groups.append(unclassified)
+    return {'merchants': merchants, 'merchant': merchant, 'merchant_groups': merchant_groups,
+            'merchant_sort_order': [str(item.pk) for item in merchants]}
 
 
-@login_required
-@permission_required('desk.view_complaint', raise_exception=True)
-def workspace(request, merchant_id=None):
-    merchant = get_object_or_404(Merchant, pk=merchant_id) if merchant_id else Merchant.objects.first()
-    ctx = context(merchant)
-    if not merchant: return render(request, 'desk/workspace.html', ctx)
-    base = Complaint.objects.filter(merchant=merchant)
-    stats = {'total': base.count(), 'pending': base.filter(recent_pending()).count(),
-             'processing': base.filter(state='PROCESSING').count(), 'incoming': base.filter(incoming_user_response=True).count()}
-    qs = base
+def filter_complaints(request, qs):
+    # 总览与单商户使用相同的筛选规则，查询范围由各自入口传入。
     query = request.GET.get('q', '').strip()[:128]
     if query: qs = qs.filter(Q(complaint_id__icontains=query) | Q(order_no__icontains=query))
     state = request.GET.get('state', '')
@@ -62,6 +70,63 @@ def workspace(request, merchant_id=None):
             except ValueError: parsed = None
             if parsed: qs = qs.filter(**{lookup: parsed})
             else: messages.error(request, '筛选日期无效')
+    return qs, query
+
+
+@login_required
+@permission_required('desk.view_complaint', raise_exception=True)
+@never_cache
+@require_GET
+def complaint_overview(request):
+    base = Complaint.objects.all()
+    stats = {'total': 0, 'pending': 0, 'processing': 0, 'incoming': 0}
+    merchant_stats = {}
+    # 同时保留各商户的统计快照，弹窗更新时只替换该商户的贡献值。
+    grouped = base.order_by().values('merchant_id').annotate(
+        total=Count('pk'), pending=Count('pk', filter=recent_pending()),
+        processing=Count('pk', filter=Q(state='PROCESSING')),
+        incoming=Count('pk', filter=Q(incoming_user_response=True)))
+    for row in grouped:
+        values = {key: row[key] for key in stats}
+        merchant_stats[str(row['merchant_id'])] = values
+        for key in stats:
+            stats[key] += values[key]
+    qs, query = filter_complaints(request, base.select_related('merchant__entity'))
+    recent_pending_filter = request.GET.get('recent_pending') == '1' and request.GET.get('state') == 'PENDING'
+    if recent_pending_filter:
+        # 卡片显示的是近30天待处理；普通状态下拉筛选仍保留原来的全时段语义。
+        qs = qs.filter(recent_pending())
+    selected_stat = ''
+    if recent_pending_filter and request.GET.get('incoming') != '1':
+        selected_stat = 'pending'
+    elif request.GET.get('state') == 'PROCESSING' and request.GET.get('incoming') != '1':
+        selected_stat = 'processing'
+    elif request.GET.get('incoming') == '1' and not request.GET.get('state'):
+        selected_stat = 'incoming'
+    elif not any(request.GET.get(key) for key in ('q', 'state', 'problem', 'incoming', 'begin', 'end')):
+        selected_stat = 'total'
+    page = Paginator(qs, 15).get_page(request.GET.get('page'))
+    cid = request.GET.get('complaint')
+    initial_complaint = get_object_or_404(base, pk=cid) if cid and cid.isdecimal() else None
+    params = request.GET.copy()
+    for key in ['page', 'complaint']:
+        params.pop(key, None)
+    return render(request, 'desk/complaint_overview.html', {**context(), 'overview': True, 'menu': 'overview',
+        'stats': stats, 'overview_merchant_stats': merchant_stats, 'page': page, 'query': query,
+        'states': Complaint.STATES, 'initial_complaint': initial_complaint, 'filter_query': params.urlencode(),
+        'selected_stat': selected_stat, 'recent_pending_filter': recent_pending_filter})
+
+
+@login_required
+@permission_required('desk.view_complaint', raise_exception=True)
+def workspace(request, merchant_id=None):
+    merchant = get_object_or_404(Merchant, pk=merchant_id) if merchant_id else Merchant.objects.first()
+    ctx = context(merchant)
+    if not merchant: return render(request, 'desk/workspace.html', ctx)
+    base = Complaint.objects.filter(merchant=merchant)
+    stats = {'total': base.count(), 'pending': base.filter(recent_pending()).count(),
+             'processing': base.filter(state='PROCESSING').count(), 'incoming': base.filter(incoming_user_response=True).count()}
+    qs, query = filter_complaints(request, base)
     page = Paginator(qs, 15).get_page(request.GET.get('page'))
     cid = request.GET.get('complaint')
     initial_complaint = get_object_or_404(base, pk=cid) if cid and cid.isdecimal() else None
@@ -107,12 +172,64 @@ def complaint_detail(request, merchant_id, complaint_pk):
 @permission_required('desk.view_merchant', raise_exception=True)
 def merchant_list(request):
     ctx = context()
-    rows = Merchant.objects.select_related('channel')
+    rows = Merchant.objects.select_related('channel', 'entity')
     query = request.GET.get('q', '').strip()
-    if query: rows = rows.filter(Q(name__icontains=query) | Q(mch_id__icontains=query) | Q(provider_merchant_id__icontains=query))
-    ctx.update(rows=rows, query=query, menu='merchants',
-               sortable=not query and request.user.has_perm('desk.change_merchant'))
+    if query: rows = rows.filter(Q(name__icontains=query) | Q(entity__name__icontains=query) |
+                                 Q(mch_id__icontains=query) | Q(provider_merchant_id__icontains=query))
+    selected_entity = None
+    entity_id = request.GET.get('entity', '')
+    if entity_id:
+        if not entity_id.isdecimal():
+            raise Http404
+        selected_entity = get_object_or_404(MerchantEntity, pk=entity_id)
+        rows = rows.filter(entity=selected_entity)
+    ctx.update(rows=rows, query=query, menu='merchants', selected_entity=selected_entity,
+               sortable=not query and not entity_id and request.user.has_perm('desk.change_merchant'))
     return render(request, 'desk/merchants.html', ctx)
+
+
+@login_required
+@permission_required('desk.view_merchantentity', raise_exception=True)
+@require_GET
+def entity_list(request):
+    query = request.GET.get('q', '').strip()[:160]
+    rows = MerchantEntity.objects.annotate(merchant_count=Count('merchants'))
+    if query:
+        rows = rows.filter(name__icontains=query)
+    return render(request, 'desk/entities.html', {**context(), 'rows': rows, 'query': query,
+                                                'menu': 'merchants', 'entity_tab': True})
+
+
+@login_required
+def entity_edit(request, entity_id=None):
+    perm = 'desk.change_merchantentity' if entity_id else 'desk.add_merchantentity'
+    if not request.user.has_perm(perm):
+        return HttpResponse('无主体管理权限', status=403)
+    entity = get_object_or_404(MerchantEntity, pk=entity_id) if entity_id else None
+    form = MerchantEntityForm(request.POST if request.method == 'POST' else None, instance=entity)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        messages.success(request, '主体已保存')
+        return redirect('entity_list')
+    return render(request, 'desk/entity_form.html', {**context(), 'form': form, 'entity': entity,
+        'menu': 'merchants', 'entity_tab': True, 'title': '编辑主体' if entity else '新增主体'})
+
+
+@login_required
+@permission_required('desk.delete_merchantentity', raise_exception=True)
+def entity_delete(request, entity_id):
+    entity = get_object_or_404(MerchantEntity, pk=entity_id)
+    if request.method == 'POST':
+        try:
+            entity.delete()
+        except ProtectedError:
+            messages.error(request, '该主体仍关联商户，请先转移商户归属后再删除')
+            return redirect('entity_delete', entity_id=entity_id)
+        messages.success(request, '主体已删除')
+        return redirect('entity_list')
+    merchant_count = entity.merchants.count()
+    return render(request, 'desk/entity_delete.html', {**context(), 'entity': entity,
+        'merchant_count': merchant_count, 'menu': 'merchants', 'entity_tab': True})
 
 
 @login_required
@@ -182,7 +299,7 @@ def channel_delete(request, channel_id):
 def merchant_edit(request, merchant_id=None):
     perm = 'desk.change_merchant' if merchant_id else 'desk.add_merchant'
     if not request.user.has_perm(perm): return HttpResponse('无商户管理权限', status=403)
-    merchant = get_object_or_404(Merchant, pk=merchant_id) if merchant_id else None
+    merchant = get_object_or_404(Merchant.objects.select_related('entity'), pk=merchant_id) if merchant_id else None
     form = MerchantForm(request.POST or None, request.FILES or None, instance=merchant)
     if request.method == 'POST' and form.is_valid():
         try:

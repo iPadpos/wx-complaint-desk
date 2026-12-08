@@ -3,9 +3,14 @@ from . import views
 
 urlpatterns = [
     path('', views.workspace, name='home'),
+    path('overview/', views.complaint_overview, name='complaint_overview'),
     path('merchants/', views.merchant_list, name='merchant_list'),
     path('merchants/new/', views.merchant_edit, name='merchant_new'),
     path('merchants/reorder/', views.merchant_reorder, name='merchant_reorder'),
+    path('entities/', views.entity_list, name='entity_list'),
+    path('entities/new/', views.entity_edit, name='entity_new'),
+    path('entities/<int:entity_id>/edit/', views.entity_edit, name='entity_edit'),
+    path('entities/<int:entity_id>/delete/', views.entity_delete, name='entity_delete'),
     path('channels/', views.channel_list, name='channel_list'),
     path('channels/new/', views.channel_edit, name='channel_new'),
     path('channels/<int:channel_id>/edit/', views.channel_edit, name='channel_edit'),

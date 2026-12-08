@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="page-heading"><h1>投诉总览 <span class="badge neutral">全部 {{ merchants|length }} 个商户</span></h1></div>
+{% include 'desk/complaint_stats.html' %}
+{% url 'complaint_overview' as reset_url %}
+{% include 'desk/complaint_filters.html' %}
+{% include 'desk/complaint_list.html' %}
+{% include 'desk/complaint_dialog.html' %}
+{{ overview_merchant_stats|json_script:'overview-merchant-stats' }}
+{% endblock %}

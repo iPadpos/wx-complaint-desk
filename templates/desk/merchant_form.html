@@ -8,6 +8,7 @@
     <section class="config-section">
       <h2>商户信息</h2>
       <div class="form-grid">{% for field in form.basic_fields %}{% include 'desk/config_field.html' %}{% endfor %}</div>
+      {% if perms.desk.add_merchantentity %}<p class="config-help"><a href="{% url 'entity_new' %}" target="_blank" rel="noopener">新增主体 ↗</a>，保存后刷新本页即可选择。</p>{% endif %}
     </section>
     <section class="config-section" data-channel-fields {% if not form.is_channel_mode %}hidden{% endif %}>
       <h2>关联渠道账号</h2>

@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="page-heading"><h1>{{ title }}</h1><a class="button" href="{% url 'entity_list' %}">返回主体列表</a></div>
+{% include 'desk/management_tabs.html' %}
+<section class="panel form-panel narrow">
+  {% if entity %}<p class="config-help">修改名称后，关联商户和侧边栏会同步显示新名称。</p>{% endif %}
+  <form method="post">{% csrf_token %}
+    {{ form.non_field_errors }}
+    {% include 'desk/config_field.html' with field=form.name %}
+    <div class="form-actions"><a class="button" href="{% url 'entity_list' %}">取消</a><button class="primary">保存主体</button></div>
+  </form>
+</section>
+{% endblock %}

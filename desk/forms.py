@@ -6,7 +6,7 @@ from django import forms
 from django.db.models import Q
 from django.utils import timezone
 from .credentials import parse_certificate_bundle, parse_merchant_certificate, parse_private, parse_verification, read_upload, saved_credential_files, MAX_PEM_SIZE
-from .models import Merchant, WechatChannel
+from .models import Merchant, MerchantEntity, WechatChannel
 from .services import allowed_media
 from .wechat import load_private
 
@@ -87,6 +87,13 @@ def clean_credential_uploads(form, data):
         form.add_error('secondary_key_path', '备用验签 ID 和文件须同时配置')
 
 
+class MerchantEntityForm(forms.ModelForm):
+    class Meta:
+        model = MerchantEntity
+        fields = ['name']
+        error_messages = {'name': {'unique': '该主体名称已存在，请使用已有主体'}}
+
+
 class MerchantForm(forms.ModelForm):
     api_v3_key_input = forms.CharField(label='APIv3 密钥', required=False,
         widget=forms.PasswordInput(render_value=False), help_text='32字节；编辑时留空保留')
@@ -106,17 +113,19 @@ class MerchantForm(forms.ModelForm):
 
     class Meta:
         model = Merchant
-        fields = ['name', 'mch_id', 'access_mode', 'channel', 'provider_merchant_id', 'enabled',
+        fields = ['name', 'entity', 'mch_id', 'access_mode', 'channel', 'provider_merchant_id', 'enabled',
                   'serial_no', 'private_key_path', 'api_v3_key_input',
                   'public_key_id', 'public_key_path', 'secondary_key_id', 'secondary_key_path',
                   'notify_url', 'allowed_jump_hosts', 'sort_order']
-        help_texts = {'sort_order': '数字小的排在前面；留空排在最后。也可在商户号管理列表拖动排序',
+        help_texts = {'entity': '选择所属主体；留空归入“未分类”',
+                      'sort_order': '数字小的排在前面；留空排在最后。也可在商户号管理列表拖动排序',
                       'private_key_path': '服务端绝对路径',
                       'public_key_path': 'PEM 文件',
                       'notify_url': '需在通知配置中注册'}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields['entity'].empty_label = '未分类'
         self.original_identity = (self.instance.access_mode, self.instance.channel_id)
         self.credential_uploads = {}
         self.saved_credential_files = saved_credential_files(self.instance)
@@ -150,7 +159,7 @@ class MerchantForm(forms.ModelForm):
 
     @property
     def basic_fields(self):
-        return [self[name] for name in ('name', 'mch_id', 'access_mode', 'enabled')]
+        return [self[name] for name in ('name', 'entity', 'mch_id', 'access_mode', 'enabled')]
 
     @property
     def credential_fields(self):
@@ -165,6 +174,12 @@ class MerchantForm(forms.ModelForm):
     @property
     def has_server_path_errors(self):
         return any(name in self.errors for name in ('private_key_path', 'public_key_path', 'secondary_key_path'))
+
+    def clean_entity(self):
+        # 旧表单没有主体字段时保留原值；显式提交空值才移回未分类。
+        if self.instance.pk and 'entity' not in self.data:
+            return self.instance.entity
+        return self.cleaned_data['entity']
 
     def clean_mch_id(self):
         mch = self.cleaned_data['mch_id']

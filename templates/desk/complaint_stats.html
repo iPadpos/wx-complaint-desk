@@ -1,0 +1,11 @@
+{% if overview %}
+{% url 'complaint_overview' as overview_url %}
+<div class="stats">
+  <a class="stat stat-link{% if selected_stat == 'total' %} important{% endif %}" href="{{ overview_url }}" data-stat-filter="total"{% if selected_stat == 'total' %} aria-current="true"{% endif %}><span>全部投诉</span><strong data-stat="total">{{ stats.total }}</strong></a>
+  <a class="stat stat-link{% if selected_stat == 'pending' %} important{% endif %}" href="{{ overview_url }}?state=PENDING&amp;recent_pending=1" data-stat-filter="pending"{% if selected_stat == 'pending' %} aria-current="true"{% endif %}><span>待处理</span><strong data-stat="pending">{{ stats.pending }}</strong><small>近一月</small></a>
+  <a class="stat stat-link{% if selected_stat == 'processing' %} important{% endif %}" href="{{ overview_url }}?state=PROCESSING" data-stat-filter="processing"{% if selected_stat == 'processing' %} aria-current="true"{% endif %}><span>处理中</span><strong data-stat="processing">{{ stats.processing }}</strong></a>
+  <a class="stat stat-link{% if selected_stat == 'incoming' %} important{% endif %}" href="{{ overview_url }}?incoming=1" data-stat-filter="incoming"{% if selected_stat == 'incoming' %} aria-current="true"{% endif %}><span>用户新留言</span><strong data-stat="incoming">{{ stats.incoming }}</strong></a>
+</div>
+{% else %}
+<div class="stats"><div class="stat"><span>全部投诉</span><strong data-stat="total">{{ stats.total }}</strong></div><div class="stat important"><span>待处理</span><strong data-stat="pending">{{ stats.pending }}</strong><small>近一月</small></div><div class="stat"><span>处理中</span><strong data-stat="processing">{{ stats.processing }}</strong></div><div class="stat"><span>用户新留言</span><strong data-stat="incoming">{{ stats.incoming }}</strong></div></div>
+{% endif %}

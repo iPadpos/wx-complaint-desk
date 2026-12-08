@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="page-heading"><h1>删除主体</h1><a class="button" href="{% url 'entity_list' %}">返回主体列表</a></div>
+{% include 'desk/management_tabs.html' %}
+<section class="panel form-panel narrow entity-delete">
+  <h2>{{ entity.name }}</h2>
+  {% if merchant_count %}
+    <p>该主体仍关联 <strong>{{ merchant_count }}</strong> 个商户，请先修改这些商户的所属主体，再删除。</p>
+    <div class="form-actions"><a class="button" href="{% url 'entity_list' %}">返回</a>{% if perms.desk.view_merchant %}<a class="primary" href="{% url 'merchant_list' %}?entity={{ entity.pk }}">查看关联商户</a>{% endif %}</div>
+  {% else %}
+    <p>该主体没有关联商户，确定删除？</p>
+    <form method="post">{% csrf_token %}<div class="form-actions"><a class="button" href="{% url 'entity_list' %}">取消</a><button class="primary">确认删除主体</button></div></form>
+  {% endif %}
+</section>
+{% endblock %}
