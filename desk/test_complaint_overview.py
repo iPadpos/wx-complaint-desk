@@ -174,11 +174,39 @@ class ComplaintOverviewTests(TestCase):
         self.assertNotContains(changed, 'name="recent_pending"')
         self.assertEqual(changed.context['page'].paginator.count, 2)
 
-    def test_stat_card_recent_scope_persists_through_search_and_never_changes_single_merchant(self):
+    def test_stat_card_recent_scope_persists_through_search(self):
         response = self.client.get('/overview/', {'state': 'PENDING', 'recent_pending': '1', 'q': 'SHARED-ID'})
         self.assertEqual(response.context['page'].paginator.count, 2)
         self.assertIn('recent_pending=1', response.context['filter_query'])
         single = self.client.get(f'/merchants/{self.a.pk}/', {'state': 'PENDING', 'recent_pending': '1'})
-        self.assertEqual(single.context['page'].paginator.count, 2)
-        self.assertNotContains(single, 'data-stat-filter=')
-        self.assertNotContains(single, 'name="recent_pending"')
+        self.assertEqual(single.context['page'].paginator.count, 1)
+        self.assertEqual(single.context['selected_stat'], 'pending')
+        self.assertContains(single, 'name="recent_pending" value="1"')
+        self.assertIn('recent_pending=1', single.context['filter_query'])
+
+    def test_single_merchant_stat_cards_filter_only_its_complaints_and_preserve_normal_pending_scope(self):
+        url = f'/merchants/{self.a.pk}/'
+        cases = [({}, 'total', {self.a_pending.pk, self.a_old.pk, self.a_processing.pk}),
+                 ({'state': 'PENDING', 'recent_pending': '1'}, 'pending', {self.a_pending.pk}),
+                 ({'state': 'PROCESSING'}, 'processing', {self.a_processing.pk}),
+                 ({'incoming': '1'}, 'incoming', {self.a_pending.pk})]
+        for entry in ('/', url):
+            for params, selected, expected in cases:
+                with self.subTest(entry=entry, selected=selected):
+                    response = self.client.get(entry, params)
+                    self.assertEqual({row.pk for row in response.context['page']}, expected)
+                    self.assertEqual(response.context['selected_stat'], selected)
+                    self.assertEqual(response.context['stats'], {'total': 3, 'pending': 1, 'processing': 1, 'incoming': 1})
+                    self.assertContains(response, f'data-stat-filter="{selected}" aria-current="true"')
+                    self.assertContains(response, f'href="{url}?state=PROCESSING"')
+                    self.assertNotContains(response, 'href="/overview/?')
+        normal = self.client.get(url, {'state': 'PENDING'})
+        self.assertEqual({row.pk for row in normal.context['page']}, {self.a_pending.pk, self.a_old.pk})
+        self.assertFalse(normal.context['recent_pending_filter'])
+        self.assertNotContains(normal, 'name="recent_pending"')
+        changed = self.client.get(url, {'state': 'PROCESSING', 'recent_pending': '1'})
+        self.assertEqual({row.pk for row in changed.context['page']}, {self.a_processing.pk})
+        self.assertFalse(changed.context['recent_pending_filter'])
+        self.assertNotContains(changed, 'name="recent_pending"')
+        other = self.client.get(f'/merchants/{self.b.pk}/', {'state': 'PROCESSING'})
+        self.assertEqual({row.pk for row in other.context['page']}, {self.b_processing.pk})

@@ -59,6 +59,9 @@ def filter_complaints(request, qs):
     if query: qs = qs.filter(Q(complaint_id__icontains=query) | Q(order_no__icontains=query))
     state = request.GET.get('state', '')
     if state in ('PENDING', 'PROCESSING', 'PROCESSED'): qs = qs.filter(state=state)
+    if state == 'PENDING' and request.GET.get('recent_pending') == '1':
+        # 统计卡片显示近30天待处理；普通状态下拉仍查询全时段。
+        qs = qs.filter(recent_pending())
     if request.GET.get('incoming') == '1': qs = qs.filter(incoming_user_response=True)
     if request.GET.get('problem') in ('REFUND', 'SERVICE_NOT_WORK', 'OTHERS'): qs = qs.filter(problem_type=request.GET['problem'])
     # 筛选无效日期时给出提示，避免500。
@@ -71,6 +74,20 @@ def filter_complaints(request, qs):
             if parsed: qs = qs.filter(**{lookup: parsed})
             else: messages.error(request, '筛选日期无效')
     return qs, query
+
+
+def stat_filter_context(request):
+    recent_pending_filter = request.GET.get('recent_pending') == '1' and request.GET.get('state') == 'PENDING'
+    selected_stat = ''
+    if recent_pending_filter and request.GET.get('incoming') != '1':
+        selected_stat = 'pending'
+    elif request.GET.get('state') == 'PROCESSING' and request.GET.get('incoming') != '1':
+        selected_stat = 'processing'
+    elif request.GET.get('incoming') == '1' and not request.GET.get('state'):
+        selected_stat = 'incoming'
+    elif not any(request.GET.get(key) for key in ('q', 'state', 'problem', 'incoming', 'begin', 'end')):
+        selected_stat = 'total'
+    return {'selected_stat': selected_stat, 'recent_pending_filter': recent_pending_filter}
 
 
 @login_required
@@ -92,19 +109,6 @@ def complaint_overview(request):
         for key in stats:
             stats[key] += values[key]
     qs, query = filter_complaints(request, base.select_related('merchant__entity'))
-    recent_pending_filter = request.GET.get('recent_pending') == '1' and request.GET.get('state') == 'PENDING'
-    if recent_pending_filter:
-        # 卡片显示的是近30天待处理；普通状态下拉筛选仍保留原来的全时段语义。
-        qs = qs.filter(recent_pending())
-    selected_stat = ''
-    if recent_pending_filter and request.GET.get('incoming') != '1':
-        selected_stat = 'pending'
-    elif request.GET.get('state') == 'PROCESSING' and request.GET.get('incoming') != '1':
-        selected_stat = 'processing'
-    elif request.GET.get('incoming') == '1' and not request.GET.get('state'):
-        selected_stat = 'incoming'
-    elif not any(request.GET.get(key) for key in ('q', 'state', 'problem', 'incoming', 'begin', 'end')):
-        selected_stat = 'total'
     page = Paginator(qs, 15).get_page(request.GET.get('page'))
     cid = request.GET.get('complaint')
     initial_complaint = get_object_or_404(base, pk=cid) if cid and cid.isdecimal() else None
@@ -114,7 +118,7 @@ def complaint_overview(request):
     return render(request, 'desk/complaint_overview.html', {**context(), 'overview': True, 'menu': 'overview',
         'stats': stats, 'overview_merchant_stats': merchant_stats, 'page': page, 'query': query,
         'states': Complaint.STATES, 'initial_complaint': initial_complaint, 'filter_query': params.urlencode(),
-        'selected_stat': selected_stat, 'recent_pending_filter': recent_pending_filter})
+        **stat_filter_context(request)})
 
 
 @login_required
@@ -134,7 +138,7 @@ def workspace(request, merchant_id=None):
     ctx.update(stats=stats, page=page, initial_complaint=initial_complaint, errors=configuration_errors(merchant),
                sync_form=SyncForm(initial={'begin': today - timedelta(days=2), 'end': today}),
                query=query, states=Complaint.STATES, operation_id=uuid.uuid4(),
-               jobs=Job.objects.filter(merchant=merchant).order_by('-id')[:5])
+               jobs=Job.objects.filter(merchant=merchant).order_by('-id')[:5], **stat_filter_context(request))
     if merchant.access_mode == 'channel':
         recent = merchant_violations(merchant).filter(created_at__gte=timezone.now() - timedelta(days=90))
         ctx.update(violation_count=recent.count(), latest_violation=recent.first())

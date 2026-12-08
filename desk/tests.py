@@ -410,8 +410,8 @@ class WechatIntegrationTests(TestCase):
         self.assertEqual(response.context['stats']['total'], 2)
         self.assertEqual(response.context['merchants'].get(pk=self.merchant.pk).pending, 1)
         self.assertEqual(response.context['page'].paginator.count, 2)
-        self.assertContains(response, '<div class="stat important"><span>待处理</span>'
-            '<strong data-stat="pending">1</strong><small>近一月</small></div>', html=True)
+        self.assertContains(response, f'<a class="stat stat-link" href="/merchants/{self.merchant.pk}/?state=PENDING&amp;recent_pending=1" data-stat-filter="pending"><span>待处理</span>'
+            '<strong data-stat="pending">1</strong><small>近一月</small></a>', html=True)
 
     def test_complaint_detail_pending_stats_use_recent_month(self):
         now = timezone.now()
