@@ -1,0 +1,8 @@
+<div class="configuration-error-content">
+  <p class="configuration-source">{% if configuration_merchant.access_mode == 'channel' and configuration_merchant.channel_id %}配置来源：渠道账号「{{ configuration_merchant.channel.name }}」{% else %}配置来源：当前商户{% endif %}</p>
+  <ul>{% for error in configuration_errors %}<li>{{ error }}</li>{% endfor %}</ul>
+  <p class="muted">修正配置后刷新页面可重新检查。</p>
+  {% if configuration_merchant.access_mode == 'channel' and configuration_merchant.channel_id %}
+    {% if perms.desk.change_wechatchannel %}<a href="{% url 'channel_edit' configuration_merchant.channel_id %}">完善渠道配置 →</a>{% endif %}
+  {% elif perms.desk.change_merchant %}<a href="{% url 'merchant_edit' configuration_merchant.pk %}">完善商户配置 →</a>{% endif %}
+</div>

@@ -54,6 +54,17 @@ def credentials_for(merchant):
     return merchant
 
 
+def credential_file_error(error, label, fallback):
+    # 只返回可操作的原因，不把服务器路径或底层异常内容展示给页面。
+    if isinstance(error, FileNotFoundError):
+        return f'{label}文件不存在，请重新上传'
+    if isinstance(error, PermissionError):
+        return f'{label}文件没有读取权限，请检查文件权限或重新上传'
+    if isinstance(error, IsADirectoryError):
+        return f'{label}路径指向文件夹，请上传对应的 PEM 文件'
+    return fallback
+
+
 def configuration_errors(merchant):
     if merchant.is_demo:
         return [] if settings.ALLOW_DEMO else ['此环境禁止演示商户']
@@ -70,14 +81,17 @@ def configuration_errors(merchant):
         if not getattr(merchant, name): errors.append('缺少' + label)
     if len(merchant.api_v3_key.encode()) != 32: errors.append('APIv3 密钥须为32字节')
     try: load_private(merchant.private_key_path)
-    except (ValueError, OSError, TypeError): errors.append('私钥路径、权限或格式不正确')
+    except (ValueError, OSError, TypeError) as error:
+        errors.append(credential_file_error(error, '私钥', '私钥路径、权限或格式不正确'))
     try: load_public(merchant.public_key_path)
-    except (ValueError, OSError, TypeError): errors.append('微信验签文件不可读或格式不正确')
+    except (ValueError, OSError, TypeError) as error:
+        errors.append(credential_file_error(error, '微信验签', '微信验签文件不可读或格式不正确'))
     if bool(merchant.secondary_key_id) != bool(merchant.secondary_key_path):
         errors.append('备用验签 ID 和文件须同时配置')
     if merchant.secondary_key_path:
         try: load_public(merchant.secondary_key_path)
-        except (ValueError, OSError, TypeError): errors.append('备用验签文件不可读或格式不正确')
+        except (ValueError, OSError, TypeError) as error:
+            errors.append(credential_file_error(error, '备用验签', '备用验签文件不可读或格式不正确'))
     return errors
 
 

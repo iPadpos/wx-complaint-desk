@@ -33,10 +33,11 @@ class ComplaintOverviewTests(TestCase):
                     'payer_phone': '138****0011'})
 
     def test_overview_aggregates_all_merchants_and_preserves_recent_pending_definition(self):
-        with patch('desk.views.gateway_for') as gateway, patch('desk.views.configuration_errors') as config:
+        with patch('desk.views.gateway_for') as gateway, patch('desk.views.configuration_errors', return_value=[]) as config:
             response = self.client.get('/overview/')
             gateway.assert_not_called()
-            config.assert_not_called()
+            # 新增侧栏配置状态只检查本地配置；相同演示账号在页面内复用结果。
+            config.assert_called_once()
         self.assertEqual(response.status_code, 200)
         self.assertIn('no-store', response.headers['Cache-Control'])
         self.assertIn('no-cache', response.headers['Cache-Control'])

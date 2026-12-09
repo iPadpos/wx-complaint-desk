@@ -11,7 +11,13 @@
     <td class="merchant-entity-cell">{% if row.entity_id %}{{ row.entity.name }}{% else %}<span class="muted">未分类</span>{% endif %}</td>
     <td class="mono">{{ row.mch_id }}</td><td>{{ row.get_access_mode_display }}</td>
     <td>{% if row.channel_id %}{{ row.channel.name }}{% if row.channel.provider %}<small class="merchant-provider-id">{{ row.channel.provider }}</small>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
-    <td>{% if row.enabled %}<span class="status-dot"></span> 已启用{% else %}<span class="muted">已停用</span>{% endif %}</td>
+    <td class="merchant-sync-status" data-merchant-status="{{ row.pk }}">{% if row.configuration_errors %}
+      <span class="configuration-error-badge">配置异常</span>
+      <small class="muted">{% if row.enabled %}已启用 · 自动同步未就绪{% else %}已停用{% endif %}</small>
+      <details class="configuration-reasons"><summary>查看原因</summary>
+        {% include 'desk/configuration_errors.html' with configuration_merchant=row configuration_errors=row.configuration_errors %}
+      </details>
+    {% elif row.enabled %}<span class="status-dot"></span> 已启用{% else %}<span class="muted">已停用</span>{% endif %}</td>
     <td>{{ row.last_synced_at|date:'Y-m-d H:i'|default:'尚未同步' }}</td>
     <td class="table-actions"><a href="{% url 'workspace' row.id %}">查看投诉</a>{% if perms.desk.change_merchant %}<a href="{% url 'merchant_edit' row.id %}">编辑</a>{% endif %}{% if perms.desk.delete_merchant %}<a class="danger-text" href="{% url 'merchant_delete' row.id %}">删除</a>{% endif %}</td>
   </tr>{% empty %}<tr><td colspan="{% if sortable %}9{% else %}8{% endif %}" class="empty">暂无商户</td></tr>{% endfor %}</tbody>

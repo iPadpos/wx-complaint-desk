@@ -3,7 +3,7 @@
 
 {% if violation_count %}<div class="notice amber"><b>近90天收到 {{ violation_count }} 条违规/申诉通知</b>最新：{{ latest_violation.get_event_type_display }} · {{ latest_violation.payload.punish_plan|default:'—' }}。<a href="{% url 'merchant_risk' merchant.id %}">查看详情 →</a></div>{% endif %}
 {% if not merchant.enabled %}<div class="notice">定时同步已关闭</div>{% endif %}
-{% if errors %}<div class="notice amber"><b>商户尚未就绪</b> {{ errors|join:'；' }}。{% if perms.desk.change_merchant %}<a href="{% url 'merchant_edit' merchant.id %}">完善配置 →</a>{% endif %}</div>{% endif %}
+{% if errors %}<section id="merchant-configuration-errors" class="notice configuration-notice" aria-labelledby="configuration-error-title"><b id="configuration-error-title">商户配置异常</b>{% include 'desk/configuration_errors.html' with configuration_merchant=merchant configuration_errors=errors %}</section>{% endif %}
 <section id="sync-panel" class="panel sync-panel" hidden><h3>同步指定日期的投诉</h3><form method="post" action="{% url 'sync' merchant.id %}">{% csrf_token %}<div class="inline-form">{% for field in sync_form %}<div class="field">{{ field.label_tag }}{{ field }}</div>{% endfor %}<button class="primary">提交同步任务</button></div></form></section>
 {% include 'desk/complaint_stats.html' %}
 {% url 'workspace' merchant.id as reset_url %}

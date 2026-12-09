@@ -33,10 +33,19 @@ def recent_pending(prefix=''):
 
 def context(merchant=None):
     # 带聚合的查询不会套用模型默认排序，需显式指定，侧栏才按排序号显示。
-    merchants = Merchant.objects.select_related('entity').annotate(pending=Count('complaints', filter=recent_pending('complaints__'))) \
+    merchants = Merchant.objects.select_related('entity', 'channel').annotate(pending=Count('complaints', filter=recent_pending('complaints__'))) \
         .order_by(*Merchant._meta.ordering)
     groups = {}
+    # 状态只检查本地配置；同一渠道的多家商户在本次页面请求内共用校验结果。
+    configuration_cache, selected_errors = {}, []
     for item in merchants:
+        account_key = ('demo', None) if item.is_demo else (
+            ('channel', item.channel_id) if item.access_mode == 'channel' and item.channel_id else ('merchant', item.pk))
+        if account_key not in configuration_cache:
+            configuration_cache[account_key] = configuration_errors(item)
+        item.configuration_errors = configuration_cache[account_key]
+        if merchant and item.pk == merchant.pk:
+            selected_errors = item.configuration_errors
         key = str(item.entity_id) if item.entity_id else ''
         group = groups.setdefault(key, {
             'key': key, 'name': item.entity.name if item.entity_id else '未分类',
@@ -50,6 +59,7 @@ def context(merchant=None):
     if unclassified:
         merchant_groups.append(unclassified)
     return {'merchants': merchants, 'merchant': merchant, 'merchant_groups': merchant_groups,
+            'merchant_configuration_errors': selected_errors,
             'merchant_sort_order': [str(item.pk) for item in merchants]}
 
 
@@ -135,7 +145,7 @@ def workspace(request, merchant_id=None):
     cid = request.GET.get('complaint')
     initial_complaint = get_object_or_404(base, pk=cid) if cid and cid.isdecimal() else None
     today = timezone.localdate()
-    ctx.update(stats=stats, page=page, initial_complaint=initial_complaint, errors=configuration_errors(merchant),
+    ctx.update(stats=stats, page=page, initial_complaint=initial_complaint, errors=ctx['merchant_configuration_errors'],
                sync_form=SyncForm(initial={'begin': today - timedelta(days=2), 'end': today}),
                query=query, states=Complaint.STATES, operation_id=uuid.uuid4(),
                jobs=Job.objects.filter(merchant=merchant).order_by('-id')[:5], **stat_filter_context(request))
@@ -189,6 +199,10 @@ def merchant_list(request):
             raise Http404
         selected_entity = get_object_or_404(MerchantEntity, pk=entity_id)
         rows = rows.filter(entity=selected_entity)
+    configuration_by_id = {item.pk: item.configuration_errors for item in ctx['merchants']}
+    for row in rows:
+        row.configuration_errors = (configuration_by_id[row.pk] if row.pk in configuration_by_id
+                                    else configuration_errors(row))
     ctx.update(rows=rows, query=query, menu='merchants', selected_entity=selected_entity,
                sortable=not query and not entity_id and request.user.has_perm('desk.change_merchant'))
     return render(request, 'desk/merchants.html', ctx)
