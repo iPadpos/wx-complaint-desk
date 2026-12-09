@@ -18,11 +18,12 @@ from PIL import Image
 
 
 class WechatError(Exception):
-    def __init__(self, message, *, unknown=False, request_id='', code=''):
+    def __init__(self, message, *, unknown=False, request_id='', code='', http_status=None):
         super().__init__(message)
         self.unknown = unknown
         self.request_id = request_id[:128]
         self.code = code
+        self.http_status = http_status
 
 
 def load_private(path):
@@ -163,6 +164,14 @@ class WechatGateway:
         self.request_id = ''
 
     def request(self, method, path, payload=None, params=None, image=None, binary=False):
+        from .background_sync import current_sync
+        background = current_sync.get()
+        if background is not None and method == 'GET' and path.startswith('/v3/merchant-service/complaints-v2'):
+            return background.request(self, path, params,
+                lambda: self._request(method, path, payload, params, image, binary))
+        return self._request(method, path, payload, params, image, binary)
+
+    def _request(self, method, path, payload=None, params=None, image=None, binary=False):
         body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode() if payload is not None else b''
         kwargs = {'params': params, 'headers': {'Accept': '*/*' if binary else 'application/json',
                   'User-Agent': 'WechatComplaintDesk/1.0'}}
@@ -200,7 +209,8 @@ class WechatGateway:
                       'PARAM_ERROR': '参数错误，请核对表单及接口规则', 'RESOURCE_NOT_EXISTS': '资源不存在',
                       'FREQUENCY_LIMITED': '请求过于频繁，请稍后重试'}
             raise WechatError(f'微信接口 {code}：{labels.get(code, "请求未成功，请核对微信后台")}',
-                              unknown=mutating and response.status_code >= 500, request_id=self.request_id, code=code)
+                              unknown=mutating and response.status_code >= 500, request_id=self.request_id,
+                              code=code, http_status=response.status_code)
         if not 200 <= response.status_code < 300:
             raise WechatError('微信返回非预期状态', unknown=mutating, request_id=self.request_id)
         # 微信图片接口的二进制下载不保证签名头；仅信任固定微信 HTTPS 源并校验图片字节。

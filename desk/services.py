@@ -5,10 +5,13 @@ from datetime import timedelta
 from urllib.parse import unquote, urlsplit
 
 from django.db import transaction
+from django.db.models import Case, IntegerField, Value, When
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from .models import ChannelNotification, Complaint, Job, Media, Merchant, Notification, Operation, ViolationRecord, WechatChannel
 from .wechat import WechatError, gateway_for
+from .background_sync import BackgroundSync, QueryDeferred, current_sync
+from .reminders import record_changes
 
 
 class _ComplaintDataError(WechatError):
@@ -96,12 +99,24 @@ def sync_one(merchant, cid, gateway=None, *, detail=None, scoped_row=None):
     if timezone.is_naive(complaint_time): complaint_time = timezone.make_aware(complaint_time)
     orders = detail.get('complaint_order_info', [])
     order_no = orders[0].get('out_trade_no', '') if orders else ''
-    complaint, _ = Complaint.objects.update_or_create(merchant=merchant, complaint_id=cid, defaults={
+    values = {
         'state': detail.get('complaint_state', 'PENDING'), 'complaint_time': complaint_time,
         'order_no': order_no, 'problem_type': detail.get('problem_type', ''),
         'incoming_user_response': detail.get('incoming_user_response', False),
         'need_immediate_service': detail.get('need_immediate_service', False),
-        'in_platform_service': detail.get('in_platform_service', False), 'detail': detail, 'history': history})
+        'in_platform_service': detail.get('in_platform_service', False), 'detail': detail, 'history': history}
+    with transaction.atomic():
+        complaint, created = Complaint.objects.select_for_update().get_or_create(
+            merchant=merchant, complaint_id=cid, defaults=values)
+        progress = current_sync.get()
+        if not created and progress is not None and progress.snapshot_is_stale(complaint):
+            raise QueryDeferred(timezone.now())
+        previous_history = complaint.history
+        if not created:
+            for key, value in values.items():
+                setattr(complaint, key, value)
+            complaint.save(update_fields=[*values, 'synced_at'])
+        record_changes(complaint, previous_history, created)
     return complaint
 
 
@@ -119,10 +134,16 @@ def sync_range(merchant, begin, end):
             if not isinstance(rows, list): raise WechatError('投诉列表格式错误')
             for row in rows:
                 cid = row['complaint_id']
+                progress = current_sync.get()
+                if progress is not None and progress.completed(cid):
+                    count += 1
+                    continue
                 try:
                     sync_one(merchant, cid, gw,
                              scoped_row=row if merchant.access_mode == 'channel' else None)
                     count += 1
+                    if progress is not None:
+                        progress.complete(cid)
                 except WechatError as error:
                     if error.code != 'RESOURCE_NOT_EXISTS' and not isinstance(error, _ComplaintDataError): raise
                     if not failed: first_error = str(error)
@@ -300,19 +321,27 @@ def process_job():
     with transaction.atomic():
         # 仅重投只读同步任务。写接口从不进此队列。
         Job.objects.filter(state='running', locked_at__lt=now - timedelta(minutes=15)).update(state='queued')
-        job = Job.objects.select_for_update(skip_locked=True).filter(state='queued', available_at__lte=now).order_by('id').first()
+        job = Job.objects.select_for_update(skip_locked=True).filter(state='queued', available_at__lte=now).annotate(
+            sync_priority=Case(When(payload__periodic=True, then=Value(2)),
+                When(kind='sync', then=Value(1)), default=Value(0), output_field=IntegerField())
+        ).order_by('sync_priority', 'id').first()
         if not job: return False
         job.state, job.locked_at, job.attempts = 'running', now, job.attempts + 1
         job.save(update_fields=['state', 'locked_at', 'attempts'])
     try:
         result = ''
-        if job.kind == 'channel_detail' and job.channel_id:
-            result = sync_channel_notification(job.channel, job.payload['complaint_id'])
-        elif job.channel_id: raise WechatError('未知渠道任务类型')
-        elif job.kind == 'sync': sync_range(job.merchant, job.payload['begin'], job.payload['end'])
-        elif job.kind == 'detail': sync_one(job.merchant, job.payload['complaint_id'])
-        else: raise WechatError('未知任务类型')
+        with BackgroundSync(job):
+            if job.kind == 'channel_detail' and job.channel_id:
+                result = sync_channel_notification(job.channel, job.payload['complaint_id'])
+            elif job.channel_id: raise WechatError('未知渠道任务类型')
+            elif job.kind == 'sync': sync_range(job.merchant, job.payload['begin'], job.payload['end'])
+            elif job.kind == 'detail': sync_one(job.merchant, job.payload['complaint_id'])
+            else: raise WechatError('未知任务类型')
         job.state, job.error, job.finished_at, job.dedupe_key = 'done', result, timezone.now(), None
+        job.checkpoint = {}
+    except QueryDeferred as deferred:
+        job.state, job.available_at, job.locked_at, job.error = 'queued', deferred.until, None, ''
+        job.attempts -= 1
     except Exception as error:
         job.error = str(error)[:240] if isinstance(error, WechatError) else '同步异常，请核对配置及运行日志'
         if job.merchant_id:

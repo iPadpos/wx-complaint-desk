@@ -6,7 +6,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.paginator import Paginator
 from django.db import DatabaseError, transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Max, Q
 from django.db.models.deletion import ProtectedError
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -19,7 +19,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .forms import ChannelForm, ImmediateForm, MerchantEntityForm, MerchantForm, NotificationForm, RefundForm, ReplyForm, SyncForm, ViolationNotificationForm
 from .credentials import CredentialStorageError, save_channel_configuration, save_merchant_configuration
-from .models import Complaint, Job, Media, Merchant, MerchantEntity, Operation, ViolationRecord, WechatChannel
+from .models import Complaint, Job, Media, Merchant, MerchantEntity, MessageReminder, Operation, ViolationRecord, WechatChannel
 from .services import (allowed_media, enqueue, media_ids, perform_operation, receive_channel_notification,
                        receive_notification, receive_violation_notification)
 from .wechat import (WechatError, configuration_errors, decrypt_notification, decrypt_violation_notification,
@@ -168,6 +168,8 @@ def complaint_detail(request, merchant_id, complaint_pk):
         **context(complaint.merchant), 'selected': complaint, 'detail': complaint.detail,
         'history': history, 'images': sorted(media_ids(complaint.detail)),
         'reply_form': ReplyForm(complaint=complaint), 'stats': stats, 'chat_page': True,
+        'reminder_seen_through': MessageReminder.objects.filter(complaint=complaint,
+            observed_at__lte=complaint.synced_at).aggregate(value=Max('pk'))['value'] or 0,
         'operations': Operation.objects.filter(complaint=complaint)[:5],
     })
 

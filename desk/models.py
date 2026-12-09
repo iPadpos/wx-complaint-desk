@@ -140,6 +140,7 @@ class Job(models.Model):
     error = models.CharField(max_length=240, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     finished_at = models.DateTimeField(null=True)
+    checkpoint = EncryptedJSONField(default=dict, null=True, blank=True)
 
     class Meta:
         constraints = [models.CheckConstraint(condition=(
@@ -183,6 +184,56 @@ class Notification(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['merchant', 'event_id'], name='merchant_event_unique')]
+
+
+class ReminderEpoch(models.Model):
+    started_at = models.DateTimeField(default=timezone.now)
+
+
+class MessageReminder(models.Model):
+    complaint = models.ForeignKey(Complaint, on_delete=models.CASCADE, related_name='reminders')
+    event_key = models.CharField(max_length=64)
+    kind = models.CharField(max_length=16, choices=[('complaint', '新投诉'), ('message', '客户新留言')])
+    summary = EncryptedJSONField(default=str)
+    occurred_at = models.DateTimeField()
+    observed_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-id']
+        constraints = [models.UniqueConstraint(fields=['complaint', 'event_key'], name='reminder_event_unique')]
+
+
+class ReminderRead(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    reminder = models.ForeignKey(MessageReminder, on_delete=models.CASCADE, related_name='reads')
+    read_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['user', 'reminder'], name='reminder_read_unique')]
+
+
+class ReminderPreference(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    sound_enabled = models.BooleanField(default=False)
+    volume = models.PositiveSmallIntegerField(default=50)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(volume__lte=100), name='reminder_volume_range')]
+
+
+class SyncAccountBudget(models.Model):
+    key = models.CharField(max_length=64, primary_key=True)
+    next_at = models.DateTimeField(default=timezone.now)
+    blocked_until = models.DateTimeField(default=timezone.now)
+    requests = models.JSONField(default=list)
+    limit_failures = models.PositiveSmallIntegerField(default=0)
+
+
+class SyncSchedule(models.Model):
+    merchant = models.OneToOneField(Merchant, on_delete=models.CASCADE)
+    next_list_at = models.DateTimeField(default=timezone.now, db_index=True)
+    next_old_at = models.DateTimeField(default=timezone.now, db_index=True)
 
 
 class Operation(models.Model):

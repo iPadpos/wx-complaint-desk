@@ -1,9 +1,12 @@
 from django.urls import path
-from . import views
+from . import views, reminder_views
 
 urlpatterns = [
     path('', views.workspace, name='home'),
     path('overview/', views.complaint_overview, name='complaint_overview'),
+    path('reminders/feed/', reminder_views.feed, name='reminder_feed'),
+    path('reminders/read/', reminder_views.read, name='reminder_read'),
+    path('reminders/preferences/', reminder_views.preferences, name='reminder_preferences'),
     path('merchants/', views.merchant_list, name='merchant_list'),
     path('merchants/new/', views.merchant_edit, name='merchant_new'),
     path('merchants/reorder/', views.merchant_reorder, name='merchant_reorder'),

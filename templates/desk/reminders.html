@@ -1,0 +1,13 @@
+<div class="reminder-tools" data-reminders data-user="{{ user.pk }}" data-feed="{% url 'reminder_feed' %}" data-read="{% url 'reminder_read' %}" data-preferences="{% url 'reminder_preferences' %}" data-csrf="{{ csrf_token }}">
+  <button type="button" class="reminder-bell" data-reminder-button aria-label="消息提醒" aria-haspopup="dialog" title="消息提醒">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
+    <span class="reminder-count" data-reminder-count hidden>0</span>
+  </button>
+  <dialog class="reminder-drawer" data-reminder-drawer aria-labelledby="reminder-title">
+    <div class="reminder-heading"><div><h2 id="reminder-title">消息提醒 <span data-reminder-total>0</span></h2><p>新投诉与客户新留言</p></div><button type="button" class="reminder-close" data-reminder-close aria-label="关闭消息提醒">×</button></div>
+    <div class="reminder-sound"><button type="button" class="button" data-reminder-sound>开启声音提醒</button><label>音量 <input type="range" min="0" max="100" value="50" data-reminder-volume aria-label="提示音音量"></label><small data-reminder-sound-status>声音未开启</small></div>
+    <div class="reminder-connection" data-reminder-status role="status">正在连接消息提醒…</div>
+    <div class="reminder-items" data-reminder-items></div>
+    <button type="button" class="button reminder-more" data-reminder-more hidden>查看更早未读</button>
+  </dialog>
+</div>

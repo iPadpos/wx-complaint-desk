@@ -224,6 +224,12 @@ if (complaintDialog) {
     complaintDialog.showModal();
     document.documentElement.classList.add('complaint-dialog-open');
   };
+  document.addEventListener('desk:open-complaint', event => {
+    const url = new URL(event.detail.url, location.origin);
+    if (url.origin === location.origin && /^\/merchants\/\d+\/complaints\/\d+\/$/.test(url.pathname)) {
+      openComplaint(url.href, event.detail.opener);
+    }
+  });
   document.querySelectorAll('.complaint-row').forEach(row => {
     row.addEventListener('click', event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
@@ -306,7 +312,7 @@ if (chatDetail) {
   conversation.scrollTop = conversation.scrollHeight;
   if (window.parent !== window) {
     window.parent.postMessage({type: 'complaint-updated', id: chatDetail.dataset.complaintId,
-      merchantId: chatDetail.dataset.merchantId,
+      merchantId: chatDetail.dataset.merchantId, reminderThrough: chatDetail.dataset.reminderThrough,
       state: chatDetail.dataset.state, label: chatDetail.dataset.stateLabel,
       incoming: chatDetail.dataset.incoming === 'true',
       stats: JSON.parse(document.getElementById('complaint-stats').textContent)}, location.origin);

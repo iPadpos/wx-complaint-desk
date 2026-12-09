@@ -8,7 +8,7 @@ class MerchantEntityMigrationTests(TransactionTestCase):
     current = ('desk', '0006_merchant_entity_management')
 
     def tearDown(self):
-        MigrationExecutor(connection).migrate([self.current])
+        MigrationExecutor(connection).migrate([('desk', '0007_message_reminders')])
         super().tearDown()
 
     def test_existing_names_are_linked_and_can_be_restored_without_changing_merchants(self):

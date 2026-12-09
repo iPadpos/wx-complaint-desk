@@ -60,6 +60,17 @@ class ChannelIntegrationTests(TestCase):
         self.user = User.objects.create_superuser('channel-admin', '', 'LocalTestOnly!9834')
         self.client.force_login(self.user)
 
+    def finish_background_job(self, job):
+        clock = timezone.now()
+        with patch('desk.background_sync.timezone.now', side_effect=lambda: clock):
+            for _ in range(30):
+                process_job()
+                job.refresh_from_db()
+                if job.state in ('done', 'failed'):
+                    return
+                clock = max(clock + timedelta(milliseconds=1), job.available_at + timedelta(milliseconds=1))
+        self.fail('后台任务未能在限速窗口间恢复完成')
+
     def headers(self, body, key_id='PUB_KEY_ID_CHANNEL'):
         stamp, nonce = str(int(time.time())), 'CHANNEL-NONCE'
         signature = self.keys['wechat'].sign(stamp.encode() + b'\n' + nonce.encode() + b'\n' + body + b'\n',
@@ -194,7 +205,7 @@ class ChannelIntegrationTests(TestCase):
             self.assert_signature(request, self.channel, 'channel')
             return self.response({'data': [], 'total_count': 0} if request.url.path.endswith('negotiation-historys') else self.detail())
         with patch('desk.services.gateway_for', side_effect=self.factory(handle)):
-            self.assertTrue(process_job())
+            self.finish_background_job(job)
         self.assertEqual(Complaint.objects.get().merchant_id, self.merchant.pk)
         self.assertEqual(len(calls), 2)  # 详情一次、协商历史一次，路由后不重复查询详情。
         job.refresh_from_db()
@@ -292,7 +303,7 @@ class ChannelIntegrationTests(TestCase):
                 calls.append(request)
                 return self.response(self.detail('C-UNLINKED', mch_id=mch_id))
             with patch('desk.services.gateway_for', side_effect=self.factory(handle)):
-                process_job()
+                self.finish_background_job(job)
             job.refresh_from_db()
             self.assertEqual(job.state, 'done')
             self.assertIn('未导入', job.error)
@@ -570,7 +581,7 @@ class ChannelIntegrationTests(TestCase):
             self.assertEqual(self.post_callback(self.callback_body()).status_code, 204)
             send.assert_not_called()
         with patch('desk.services.gateway_for', side_effect=factory):
-            self.assertTrue(process_job())
+            self.finish_background_job(Job.objects.get())
         self.assertEqual(Complaint.objects.get().merchant_id, sibling.pk)
         self.assertEqual(Job.objects.get().state, 'done')
         pages = [request for request in calls if request.url.path == '/v3/merchant-service/complaints-v2']
